@@ -1,0 +1,8 @@
+# rust build output
+target/
+
+# pgrx generated files
+*.pgrx/
+
+# cargo lock (regenerated from Cargo.toml)
+Cargo.lock

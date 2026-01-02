@@ -1,0 +1,23 @@
+# nix/direnv
+result
+.direnv
+
+# postgres data
+data/
+
+# rust-analyzer workspace level cache
+target/
+
+# os files
+.DS_Store
+Thumbs.db
+
+# editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# logs
+*.log

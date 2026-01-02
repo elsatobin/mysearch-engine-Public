@@ -1,0 +1,6 @@
+comment = 'search engine postgres extension'
+default_version = '@CARGO_VERSION@'
+module_pathname = '$libdir/search_engine'
+relocatable = false
+superuser = false
+

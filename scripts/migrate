@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# database migration script
+# runs sql migrations in order, tracking which have been applied
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
+MIGRATIONS_DIR="${PROJECT_ROOT}/sql/migrations"
+
+DB_HOST="${PGHOST:-localhost}"
+DB_PORT="${PGPORT:-5432}"
+DB_NAME="${PGDATABASE:-search_engine}"
+DB_USER="${PGUSER:-$(whoami)}"
+
+usage() {
+    cat <<EOF
+usage: migrate [options] <command>
+
+commands:
+    up              run all pending migrations
+    status          show migration status
+    create <name>   create a new migration file
+
+options:
+    -h, --help      show this help message
+    -d, --database  database name (default: $DB_NAME)
+    -H, --host      database host (default: $DB_HOST)
+    -p, --port      database port (default: $DB_PORT)
+    -U, --user      database user (default: $DB_USER)
+
+environment variables:
+    PGHOST, PGPORT, PGDATABASE, PGUSER can also be used
+
+examples:
+    migrate up
+    migrate status
+    migrate create add_user_sessions
+    migrate -d mydb up
+EOF
+}
+
+log() {
+    echo "[migrate] $*"
+}
+
+error() {
+    echo "[migrate] ERROR: $*" >&2
+    exit 1
+}
+
+psql_cmd() {
+    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"
+}
+
+ensure_migrations_table() {
+    psql_cmd -q <<'SQL'
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ DEFAULT NOW()
+);
+SQL
+}
+
+get_applied_migrations() {
+    psql_cmd -t -A -c "SELECT version FROM schema_migrations ORDER BY version"
+}
+
+get_pending_migrations() {
+    local applied
+    applied=$(get_applied_migrations)
+
+    for file in "$MIGRATIONS_DIR"/*.sql; do
+        if [ ! -f "$file" ]; then
+            continue
+        fi
+
+        local basename
+        basename=$(basename "$file")
+        local version="${basename%.sql}"
+
+        if ! echo "$applied" | grep -q "^${version}$"; then
+            echo "$file"
+        fi
+    done
+}
+
+cmd_up() {
+    ensure_migrations_table
+
+    local pending
+    pending=$(get_pending_migrations)
+
+    if [ -z "$pending" ]; then
+        log "no pending migrations"
+        return 0
+    fi
+
+    for file in $pending; do
+        local basename
+        basename=$(basename "$file")
+        local version="${basename%.sql}"
+
+        log "applying: $basename"
+
+        psql_cmd -q -f "$file"
+        psql_cmd -q -c "INSERT INTO schema_migrations (version) VALUES ('$version')"
+
+        log "applied: $basename"
+    done
+
+    log "migrations complete"
+}
+
+cmd_status() {
+    ensure_migrations_table
+
+    local applied
+    applied=$(get_applied_migrations)
+
+    echo "migration status for $DB_NAME@$DB_HOST:$DB_PORT"
+    echo ""
+    printf "%-40s %s\n" "MIGRATION" "STATUS"
+    printf "%-40s %s\n" "----------------------------------------" "-------"
+
+    for file in "$MIGRATIONS_DIR"/*.sql; do
+        if [ ! -f "$file" ]; then
+            continue
+        fi
+
+        local basename
+        basename=$(basename "$file")
+        local version="${basename%.sql}"
+
+        if echo "$applied" | grep -q "^${version}$"; then
+            printf "%-40s %s\n" "$basename" "applied"
+        else
+            printf "%-40s %s\n" "$basename" "pending"
+        fi
+    done
+}
+
+cmd_create() {
+    local name="$1"
+
+    if [ -z "$name" ]; then
+        error "migration name required"
+    fi
+
+    local existing
+    existing=$(find "$MIGRATIONS_DIR" -maxdepth 1 -name '*.sql' 2>/dev/null | wc -l)
+    local next_num
+    next_num=$(printf "%03d" $((existing + 1)))
+
+    local filename="${next_num}_${name}.sql"
+    local filepath="${MIGRATIONS_DIR}/${filename}"
+
+    cat > "$filepath" <<SQL
+-- migration: ${name}
+
+SQL
+
+    log "created: $filepath"
+}
+
+# parse arguments
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -d|--database)
+            DB_NAME="$2"
+            shift 2
+            ;;
+        -H|--host)
+            DB_HOST="$2"
+            shift 2
+            ;;
+        -p|--port)
+            DB_PORT="$2"
+            shift 2
+            ;;
+        -U|--user)
+            DB_USER="$2"
+            shift 2
+            ;;
+        up|status|create)
+            COMMAND="$1"
+            shift
+            break
+            ;;
+        *)
+            error "unknown option: $1"
+            ;;
+    esac
+done
+
+if [ -z "${COMMAND:-}" ]; then
+    usage
+    exit 1
+fi
+
+case "$COMMAND" in
+    up)
+        cmd_up
+        ;;
+    status)
+        cmd_status
+        ;;
+    create)
+        cmd_create "${1:-}"
+        ;;
+    *)
+        error "unknown command: $COMMAND"
+        ;;
+esac
+

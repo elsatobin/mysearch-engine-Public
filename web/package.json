@@ -1,0 +1,30 @@
+{
+  "name": "search-engine-web",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "bun run src/index.ts",
+    "build": "bun build --compile --target bun --outfile server src/index.ts"
+  },
+  "dependencies": {
+    "@elysiajs/eden": "^1.2.0",
+    "@elysiajs/static": "^1.2.0",
+    "@karol-broda/mise": "^0.1.1",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tanstack/react-query": "^5.90.16",
+    "elysia": "^1.2.25",
+    "jotai": "^2.16.1",
+    "neverthrow": "^8.2.0",
+    "postgres": "^3.4.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.3.4"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.4",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "bun-plugin-tailwind": "^0.1.0"
+  }
+}
